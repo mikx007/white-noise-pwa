@@ -96,6 +96,11 @@ To make all 6 synthesized sounds genuinely pleasant (not harsh or robotic):
 - [ ] **Android Home Screen widgets vs. PWAs:** Pure web PWAs cannot register native Android launcher widgets (`AppWidgetProvider`). Workarounds: manifest `shortcuts` (long-press icon menu) or wrapping the PWA in a minimal Android shell (e.g., Trusted Web Activity / native widget) if a persistent home-screen play widget is ever needed.
 - [x] **Gapless crossfade & locked playback test (`quiet-v5`, 2026-12-28):** Confirmed working on the user's Android device (eliminates `<audio loop>` seek snap while preserving lock-screen Play/Pause). Uses the standard double-buffered crossfade pattern (`10.5s` cycle + `3.0s` tail + `loop = true` safety fallback for Doze timer jitter).
 - [x] **Warm bedtime palette contrast (`quiet-v6`, 2026-12-28):** All light (`#f7f2ea` linen / `#9a522f` terracotta) and dark (`#14100d` espresso / `#e09b63` candlelit amber) text and accent pairings verified at **`5.20:1` – `15.45:1`** (WCAG AA+).
+- [x] **Why not FM-style streaming? (2026-12-28):**
+  - **Remote HTTP stream (Icecast/HLS):** Native `<audio>` controls, tiny RAM — *rejected* because it needs a backend server, fails offline/on airplanes, wakes the radio all night, and uses ~`28 MB/hr` (`~225 MB/night` at `64 kbps`).
+  - **Local MSE (`MediaSource`):** Single `<audio>`, infinite offline — *rejected* because MSE does not accept raw PCM WAV (needs fMP4/WebM muxing or an Opus/AAC encoder), raises CPU/battery drain, and stalls if Android Doze pauses JS chunk appends.
+  - **`MediaStreamDestination` → `<audio>.srcObject`:** Infinite gapless — *rejected* because live/durationless `MediaStream` sources often fail Chrome's Android Media Session lock-screen heuristic and cost more battery.
+  - **Service Worker `ReadableStream` WAV:** Pure PCM without encoders — *rejected* because Android kills SWs mid-stream in background, `<audio>` range requests complicate fake-infinite WAV headers, and unknown duration risks losing lock-screen controls.
 - [ ] **Listening test:** Fine-tune preset low-pass/high-pass cutoffs and Ocean swell depth on phone speakers, earbuds, and airplane conditions.
 
 ### Expected Efficiency, Data & Memory Budget (`quiet-v5`)

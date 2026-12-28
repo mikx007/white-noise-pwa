@@ -30,7 +30,9 @@
 
 ## Phase 3: GitHub Pages Deploy & Android Verification
 - [x] Add GitHub Pages workflow (`.github/workflows/pages.yml`) publishing only static app files (`_site/`).
-- [ ] Verify `manifest.webmanifest`, icons, and `sw.js` return `200` on the live `github.io` URL and check offline reload in DevTools → Application → Offline.
+- [x] Enable GitHub Pages (`build_type: workflow`, HTTPS enforced) and verify live URL (`https://mikx007.github.io/white-noise-pwa/`) returns `200` for `/`, `manifest.webmanifest`, `sw.js`, `styles.css`, `audio.js`, `app.js`, and icons.
+- [ ] Verify offline reload on the live URL in DevTools → Application → Offline (or Android Chrome airplane mode).
+- [ ] Optional maintenance: bump GitHub Actions (`checkout`, `configure-pages`, `upload-pages-artifact`, `deploy-pages`) when newer Node 24 releases are desired (current run succeeded in 14s with a Node 20 deprecation annotation).
 - [ ] Test on a real **Android Chrome** device (installed Home Screen PWA):
   - Screen-off / locked background playback stability (30m–8h)
   - Lock-screen and Bluetooth/headphone play/pause buttons

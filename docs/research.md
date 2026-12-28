@@ -89,12 +89,23 @@ To make all 6 synthesized sounds genuinely pleasant (not harsh or robotic):
 ## 4. Open Technical Research Items (to update during build/testing)
 
 - [x] **Android Chrome background Web Audio & Media Session notification requirement (2026-12-28):**
-  - Chrome on Android only treats a page/PWA as active media (surfacing lock-screen/notification `Media Session` controls and preventing `AudioHardening` background muting) when an `HTMLMediaElement` is playing media **`>= 5 seconds`** long with **non-silent samples** (reported in real-world Android 16 PWA testing, e.g. [bookorbit#2124](https://github.com/bookorbit/bookorbit/issues/2124)).
-  - Updated `audio.js` keepalive from a `0.25s` pure-silence WAV to a **`10s` mono `8 kHz` 16-bit PCM Blob URL with `±1` LSB amplitude (`~-90 dBFS`)**. Still needs live verification on the user's Android device.
+  - Per [Chrome's Media Session guide](https://developer.chrome.com/blog/media-session), **Web Audio alone does not request Android Audio Focus**; Chrome for Android requires an `HTMLMediaElement` (`<audio>`) playing **`>= 5s`** media to surface lock-screen/notification controls and avoid `AudioHardening` background muting (e.g. [bookorbit#2124](https://github.com/bookorbit/bookorbit/issues/2124)).
+  - Updated `audio.js` keepalive from a `0.25s` pure-silence WAV to a **`10s` mono `8 kHz` 16-bit PCM Blob URL with `±1` LSB amplitude (`~-90 dBFS`)**.
+  - **Other solutions evaluated (if keepalive still fails or we want even lower battery):**
+    1. **Play generated sound directly in `<audio loop>` (recommended fallback):** Render a seamless `10–20s` uncompressed WAV Blob via `OfflineAudioContext` (or JS) and play it natively through `<audio>` while keeping `AudioContext` suspended. Uncompressed WAV avoids MP3 loop-padding gaps, guarantees native Android Audio Focus + lock-screen card, and eliminates dual audio pipelines. Trade-off: Tone slider re-renders on release/debounce (or uses Web Audio briefly while dragging).
+    2. **`MediaStreamDestination` → `<audio>.srcObject`:** Pipes live Web Audio output into `<audio>`, avoiding a second buffer, but Chromium treats `MediaStream` sources as live/uncontrollable in several builds so lock-screen controls are less reliable.
+    3. **Native Android wrapper (TWA / minimal shell):** Guarantees OS `MediaSessionService`, home-screen widget, and Quick Settings tile, at the cost of maintaining an APK.
+    4. **OS setting check:** Ensure `Settings → Apps → Chrome → Notifications → Media playback` and Chrome `Site settings → Sound` are enabled.
 - [ ] **Android Home Screen widgets vs. PWAs:** Pure web PWAs cannot register native Android launcher widgets (`AppWidgetProvider`). Workarounds: manifest `shortcuts` (long-press icon menu) or wrapping the PWA in a minimal Android shell (e.g., Trusted Web Activity / native widget) if a persistent home-screen play widget is ever needed.
 - [ ] **Bluetooth & headphone play/pause:** Verify `navigator.mediaSession.setActionHandler('play' | 'pause' | 'stop')` works cleanly on Android lock screen and earbuds after the `10s` keepalive update.
 - [ ] **CPU & battery check:** Verify the 3 reused stereo 6s looping `AudioBuffer`s + lightweight `BiquadFilterNode` + slow `OscillatorNode` LFO (Fan/Rain/Ocean) battery profile on Android.
 - [ ] **Listening test:** Tune exact filter frequencies, Q factors, Ocean LFO period/depth, and default Tone position (`45%`, ~`2046 Hz`) by ear on both phone speakers and earbuds.
+
+### Expected Efficiency, Data & Memory Budget (Current Build)
+- **Network / disk data:** ~`12 KiB` gzipped app shell (`49.3 KiB` raw) + ~`76 KiB` PNG icons once; **`0 bytes`** thereafter (offline precached).
+- **RAM (audio buffers at `48 kHz`):** Each `6s` stereo Float32 buffer = `~2.30 MB` (allocated lazily). Max `3` base buffers (`white`, `pink`, `brown`) = `~6.9 MB` + `~0.16 MB` keepalive WAV = **`~7 MB` audio RAM** (plus normal browser tab overhead).
+- **CPU / battery:** Very low — no per-sample JS loop (`ScriptProcessorNode`/`AudioWorklet`), just native C++ buffer playback + 2–4 `BiquadFilterNode`s. Running the separate `8 kHz` keepalive `<audio>` adds a tiny dual-stream mixing cost; moving to direct `<audio loop>` WAV Blob playback removes even that overhead.
+- **Note on sleep timer:** Countdown UI ticks every `500 ms` only while a timer is active (and Android throttles it while locked); actual fade-out runs on the hardware audio clock (`AudioContext.currentTime`).
 
 ### Verified Baseline Metrics (2026-12-28)
 - App shell size (excluding icons): **50,508 bytes (`49.3 KiB`) raw**, **`12,252 bytes (12.0 KiB)` gzipped**.

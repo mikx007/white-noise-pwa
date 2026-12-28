@@ -20,23 +20,22 @@
 - [x] Keep total payload (excluding icons) under 50 KiB (`49.3 KiB` raw / `12.0 KiB` gzipped).
 
 ## Phase 2: Audio Tuning & UX Polish
-- [x] Implement all 6 sounds: **Brown**, **Pink**, **White**, **Fan**, **Rain**, **Ocean**.
-- [x] Normalize base buffer RMS (`0.1800`) and approximate perceived loudness across presets (attenuated White, gentle low-pass shaping).
-- [x] Tune default **Tone / Warmth** slider position (`45%`, ~`2046 Hz` low-pass) so sounds start soft and comfortable.
-- [x] Implement **Play-forever default** (`Off`) + quick chips (`15m`, `30m`, `60m`) + inline **Custom** stepper (`1–720 min`) with gradual fade-out scheduled on `AudioContext.currentTime`.
-- [x] Wire `Media Session` metadata + play/pause/stop handlers + silent looping WAV keepalive for Android lock-screen playback.
+- [x] Implement all 6 presets (**Brown**, **Pink**, **White**, **Fan**, **Rain**, **Ocean**) hand-tuned for sleep and airplane cabin masking (Tone slider removed per user feedback).
+- [x] Normalize perceived loudness across presets (`0` clips, `0` NaNs) with Volume defaulting to `100%`.
+- [x] Implement **Play-forever default** (`Off`) + quick chips (`15m`, `30m`, `60m`) + inline **Custom** stepper (`1–720 min`) with gradual fade-out.
+- [x] Replace single `<audio loop>` with **two alternating `<audio>` elements** crossfading a `13.5s` WAV Blob (`10.5s` cycle + `3.0s` tail, `1.4s` equal-power fade before EOF) to eliminate loop seek snaps.
 - [x] Add a single-line low-volume masking tip grounded in `docs/research.md`.
 - [x] Verify UI, controls, custom timer countdown, zero horizontal overflow, and asset HTTP `200`s at `390×844` mobile viewport.
 
 ## Phase 3: GitHub Pages Deploy & Android Verification
 - [x] Add GitHub Pages workflow (`.github/workflows/pages.yml`) publishing only static app files (`_site/`).
 - [x] Enable GitHub Pages (`build_type: workflow`, HTTPS enforced) and verify live URL (`https://mikx007.github.io/white-noise-pwa/`) returns `200` for `/`, `manifest.webmanifest`, `sw.js`, `styles.css`, `audio.js`, `app.js`, and icons.
-- [ ] Verify offline reload on the live URL in DevTools → Application → Offline (or Android Chrome airplane mode).
-- [ ] Optional maintenance: bump GitHub Actions (`checkout`, `configure-pages`, `upload-pages-artifact`, `deploy-pages`) when newer Node 24 releases are desired (current run succeeded in 14s with a Node 20 deprecation annotation).
-- [ ] Test on a real **Android Chrome** device (installed Home Screen PWA):
-  - Screen-off / locked background playback stability (30m–8h)
-  - Lock-screen and Bluetooth/headphone play/pause buttons
-  - Light/dark auto theme switching
-  - Sleep timer fade-out while screen is off
-  - Listening test on phone speakers and earbuds (fine-tune filter frequencies, Ocean LFO depth/period, and default Tone)
+- [x] Verify Android lock-screen Play/Pause button works on real device (`quiet-v4`).
+- [ ] Verify `quiet-v5` on Android Chrome:
+  - Loop snap eliminated across multiple `10.5s` handoffs (screen on and locked)
+  - Lock-screen Play/Pause stays visible continuously across handoffs
+  - Offline reload in airplane mode
+  - Sleep timer fade-out while the screen is off
+  - Listening test on phone speakers, earbuds, and flights
+- [ ] Optional maintenance: bump GitHub Actions (`checkout`, `configure-pages`, `upload-pages-artifact`, `deploy-pages`) when newer Node 24 releases are desired.
 - [ ] Record test findings and any fixes in `docs/research.md`.

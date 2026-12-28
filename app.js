@@ -5,7 +5,6 @@
   const DEFAULT_STATE = {
     sound: "brown",
     volume: 100,
-    tone: 45,
     customMinutes: 45,
   };
 
@@ -17,7 +16,6 @@
       return {
         sound: window.SOUND_LABELS[parsed.sound] ? parsed.sound : DEFAULT_STATE.sound,
         volume: clampInt(parsed.volume, 0, 100, DEFAULT_STATE.volume),
-        tone: clampInt(parsed.tone, 0, 100, DEFAULT_STATE.tone),
         customMinutes: clampInt(parsed.customMinutes, 1, 720, DEFAULT_STATE.customMinutes),
       };
     } catch (_) {
@@ -37,13 +35,6 @@
     return Math.max(min, Math.min(max, n));
   }
 
-  function toneLabel(tone) {
-    if (tone < 25) return "Very soft";
-    if (tone < 50) return "Warm";
-    if (tone < 75) return "Balanced";
-    return "Bright";
-  }
-
   function formatRemaining(ms) {
     const totalSec = Math.max(0, Math.ceil(ms / 1000));
     const hrs = Math.floor(totalSec / 3600);
@@ -57,7 +48,6 @@
   const engine = new window.SoundEngine();
   engine.currentSound = state.sound;
   engine.volume = state.volume;
-  engine.tone = state.tone;
 
   // Sleep timer state: defaults to Off (plays forever) on every load
   let timerMinutes = 0;
@@ -72,8 +62,6 @@
   const soundBtns = Array.from(document.querySelectorAll(".sound-btn"));
   const volumeSlider = document.getElementById("volume-slider");
   const volumeOutput = document.getElementById("volume-output");
-  const toneSlider = document.getElementById("tone-slider");
-  const toneOutput = document.getElementById("tone-output");
   const timerBtns = Array.from(document.querySelectorAll(".chip-btn[data-timer]"));
   const customToggle = document.getElementById("custom-timer-toggle");
   const customPanel = document.getElementById("custom-timer-panel");
@@ -144,12 +132,6 @@
     volumeOutput.textContent = `${state.volume}%`;
     volumeSlider.setAttribute("aria-valuetext", `${state.volume}%`);
     syncSliderVisual(volumeSlider);
-
-    const tLabel = toneLabel(state.tone);
-    toneSlider.value = String(state.tone);
-    toneOutput.textContent = tLabel;
-    toneSlider.setAttribute("aria-valuetext", `${tLabel}, ${state.tone}%`);
-    syncSliderVisual(toneSlider);
 
     updateTimerUI();
     updateStatus();
@@ -307,16 +289,6 @@
     volumeOutput.textContent = `${state.volume}%`;
     volumeSlider.setAttribute("aria-valuetext", `${state.volume}%`);
     syncSliderVisual(volumeSlider);
-    saveState(state);
-  });
-
-  toneSlider.addEventListener("input", () => {
-    state.tone = clampInt(toneSlider.value, 0, 100, DEFAULT_STATE.tone);
-    engine.setTone(state.tone);
-    const tLabel = toneLabel(state.tone);
-    toneOutput.textContent = tLabel;
-    toneSlider.setAttribute("aria-valuetext", `${tLabel}, ${state.tone}%`);
-    syncSliderVisual(toneSlider);
     saveState(state);
   });
 

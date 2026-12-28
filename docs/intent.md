@@ -22,33 +22,33 @@ Build a tiny, offline-first, installable Progressive Web App for playing soothin
 ## 2. Agreed Feature Scope (MVP)
 
 ### Sound Options (all procedurally synthesized, 0 KB audio files)
-1. **Brown** — Deep, low-frequency rumble (`-6 dB/octave`). Rated most soothing / lowest unease in perceptual research.
-2. **Pink** — Balanced warmth (`-3 dB/octave`). Natural-sounding masking bed.
-3. **White** — Flat full-spectrum static (`0 dB/octave`). Strongest high-frequency masking, softened by the default tone control.
-4. **Fan** — Warm low-pass-filtered pink/brown noise with a very subtle low mechanical resonance/air-rush character.
-5. **Rain** — Soft filtered pink noise with gentle texture/layering (no harsh high-frequency hiss or jarring thunder).
-6. **Ocean** — Slow, smooth, non-jarring swell modulation on warm pink/brown noise (long organic cycle so loops aren't obvious and crests don't startle).
+Presets are hand-tuned for both **sleep comfort** and **airplane cabin masking** (no separate Tone slider needed):
+1. **Brown** — Deep warm rumble (`hp 36 Hz`, `lp 1200 Hz`). Rated most soothing / lowest unease; masks low cabin drone.
+2. **Pink** — Balanced warmth (`hp 42 Hz`, `lp 2800 Hz`). Natural-sounding masking bed for sleep and speech softening.
+3. **White** — Soft-rolled full masking (`hp 60 Hz`, `lp 4200 Hz`). Masks voices and sudden spikes without piercing high-frequency hiss.
+4. **Fan** — Warm low-pass-filtered pink/brown noise (`lp 860 Hz`, mild `165 Hz` warmth) with subtle slow air drift and brown cabin/motor bed.
+5. **Rain** — Soft filtered pink noise (`lp 3000 Hz`) with gentle modulated mist and warm roof rumble (no clicky digital droplets).
+6. **Ocean** — Slow, smooth `10.5s` phase-locked swell on warm pink noise over a steady deep brown surf floor (never drops to silence).
 
 ### Controls & UX
-- **Single large Play / Pause button** with smooth fade-in and fade-out ramps (no clicks or pops).
-- **Sound picker** — Simple, calm grid/chips for the 6 sounds.
-- **Tone / Warmth slider** — Primary sound-shaping control (low-pass filter) placed above Volume so users can soften harsh highs or brighten masking; **default tuned warm and comfortable** (not raw harsh hiss).
-- **Volume slider** — Secondary control below Tone, **defaults to `100%`** so device hardware volume buttons act as the main loudness control.
+- **Single large Play / Pause button** with smooth fade-in and fade-out ramps.
+- **Sound picker** — Simple, calm `3 × 2` grid for the 6 tuned presets.
+- **Volume slider** — Secondary control below sounds, **defaults to `100%`** so Android hardware volume buttons act as the main loudness control.
 - **Sleep timer:**
   - **Plays forever by default** (`Off`).
-  - Simple custom timer design (e.g., quick tap chips plus an easy stepper/input for custom minutes) with a **gradual fade-out** before stopping so silence doesn't startle you awake.
-- **Lock-screen / notification controls (Media Session API):** Play/pause and current sound name on Android lock screen and Bluetooth/headphone buttons.
-- **Theme:** Automatic **Light / Dark mode** following system preference (`prefers-color-scheme`), with low-contrast, calm dark colors for bedside use.
-- **Persistence:** Single versioned `localStorage` key (e.g., `wn_state_v1`) remembering last sound, volume, tone, and preferred timer duration (defaulting timer active state to Off/forever unless started).
+  - Simple custom timer design (quick chips `Off`, `15m`, `30m`, `60m`, plus inline `Custom` stepper `1–720 min`) with a **gradual fade-out** before stopping.
+- **Lock-screen / notification controls (Media Session API):** Play/pause and current sound name on Android lock screen and Bluetooth/headphone buttons (**verified working on Android Chrome**).
+- **Theme:** Automatic **Light / Dark mode** following system preference (`prefers-color-scheme`).
+- **Persistence:** Single versioned `localStorage` key (`wn_state_v1`) remembering last sound, volume, and custom timer duration (timer active state defaults to `Off` / forever on load).
 - **PWA & Offline:** `manifest.webmanifest`, `192×192` + `512×512` (`any` + `maskable`) icons, `apple-touch-icon.png`, and a minimal `sw.js` precaching all files using relative paths for GitHub Pages.
 
 ---
 
 ## 3. Architecture & Technical Notes
 
-- **Stack:** Plain HTML, CSS, and vanilla JavaScript + `manifest.webmanifest` + manual `sw.js`. Zero build step required (optional GitHub Actions workflow deploying the repo root or `src/` directly to GitHub Pages).
+- **Stack:** Plain HTML, CSS, and vanilla JavaScript + `manifest.webmanifest` + manual `sw.js`. Zero build step required; deployed directly to GitHub Pages via `.github/workflows/pages.yml`.
+- **Gapless native `<audio>` engine (`audio.js`):** Renders a single `13.5s` stereo `24 kHz` 16-bit PCM WAV Blob (`~1.24 MB` RAM: `10.5s` phase-locked cycle + `3.0s` tail). Two `<audio>` elements share that Blob and alternate via a `1.4s` equal-power crossfade starting at `10.5s` — before EOF — so Android Chrome keeps native Media Session controls without `<audio loop>` seek snaps.
 - **Relative paths:** Use `./` paths everywhere so GitHub Pages subpath hosting (`https://<user>.github.io/<repo>/`) works cleanly.
-- **Android background playback:** Chrome on Android supports Web Audio playback while locked when initiated from a user gesture and paired with a silent/dummy `<audio>` element or Media Session integration—**must be verified on a real Android device** during testing, and any findings recorded in [`research.md`](./research.md).
 
 ---
 

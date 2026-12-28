@@ -1,9 +1,10 @@
 /**
- * Native <audio loop> procedural sound engine.
- * Synthesizes a seamless, phase-locked 10.5s stereo 24 kHz 16-bit WAV Blob
- * in pure JS (~0.96 MB RAM, 0 KB network) and plays it directly through an
- * HTMLMediaElement so Android Chrome grants full Audio Focus, shows native
- * lock-screen/notification Media Session controls, and uses minimal battery.
+ * Gapless dual-<audio> procedural sound engine.
+ * Synthesizes a 13.5s stereo 24 kHz 16-bit WAV Blob (~1.24 MB RAM, 0 KB network)
+ * consisting of a 10.5s primary cycle plus a 3.0s overlap tail with phase-locked
+ * modulation. Two HTMLAudioElements alternate via a 1.4s equal-power crossfade
+ * starting at 10.5s — before EOF — so Android Chrome keeps native Media Session
+ * lock-screen controls without the <audio loop> seek snap.
  */
 (function () {
   "use strict";
@@ -17,20 +18,17 @@
     ocean: "Ocean",
   };
 
-  const SAMPLE_RATE = 24000; // 12 kHz Nyquist; < 1 MB per 10.5s stereo loop
-  const LOOP_SECONDS = 10.5; // >= 5s for Android Media Session; 1 full Ocean swell
-  const CROSSFADE_SECONDS = 1.25;
+  const SAMPLE_RATE = 24000; // 12 kHz Nyquist
+  const CYCLE_SECONDS = 10.5; // >= 5s for Android Media Session; 1 full Ocean swell
+  const TAIL_SECONDS = 3.0; // Safety margin past CYCLE_SECONDS before EOF
+  const TOTAL_SECONDS = CYCLE_SECONDS + TAIL_SECONDS; // 13.5s (~1.24 MB)
   const WARMUP_SECONDS = 0.4;
+  const CROSSFADE_MS = 1400; // Equal-power handoff window (10.5s -> 11.9s)
   const TARGET_RMS = 0.165;
 
   const FADE_IN_MS = 420;
   const FADE_OUT_MS = 320;
-
-  function toneToCutoffHz(tone) {
-    const t = Math.max(0, Math.min(100, Number(tone) || 0)) / 100;
-    // Exponential map: 380 Hz (soft/warm) -> 11200 Hz (bright/open); 45% ≈ 1746 Hz
-    return 380 * Math.pow(11200 / 380, t);
-  }
+  const SWITCH_FADE_MS = 320;
 
   function volumeToGain(volume) {
     const v = Math.max(0, Math.min(100, Number(volume) || 0)) / 100;
@@ -107,42 +105,44 @@
     };
   }
 
-  function renderPresetChannel(soundId, toneCutoffHz, length, fadeLen, warmupLen) {
-    const total = warmupLen + length + fadeLen;
-    const raw = new Float32Array(length + fadeLen);
+  function renderPresetChannel(soundId, totalLen, cycleLen, warmupLen) {
+    const total = warmupLen + totalLen;
+    const outBuf = new Float32Array(totalLen);
 
     // Scalar state variables keep V8 tight-loop synthesis fast
     let p0 = 0, p1 = 0, p2 = 0, p3 = 0, p4 = 0, p5 = 0, p6 = 0;
     let br = 0, dcX = 0, dcY = 0;
 
-    const toneLp = createBiquad("lowpass", toneCutoffHz, SAMPLE_RATE, 0.7071);
+    // Presets hand-tuned for both sleep comfort and airplane cabin masking (no Tone slider)
     const hpFreq =
       soundId === "brown" ? 36 :
-      soundId === "white" ? 65 :
-      soundId === "rain" ? 210 :
-      soundId === "fan" ? 55 :
-      soundId === "ocean" ? 52 : 45;
+      soundId === "white" ? 60 :
+      soundId === "rain" ? 200 :
+      soundId === "fan" ? 50 :
+      soundId === "ocean" ? 48 : 42;
     const mainHp = createBiquad("highpass", hpFreq, SAMPLE_RATE, 0.7071);
 
-    const brownLp = soundId === "brown" ? createBiquad("lowpass", 1450, SAMPLE_RATE, 0.7071) : null;
-    const fanPeak = soundId === "fan" ? createBiquad("peaking", 165, SAMPLE_RATE, 1.2, 2.2) : null;
-    const fanLp = soundId === "fan" ? createBiquad("lowpass", 880, SAMPLE_RATE, 0.7071) : null;
-    const fanBedLp = soundId === "fan" ? createBiquad("lowpass", 180, SAMPLE_RATE, 0.7071) : null;
-    const rainLp = soundId === "rain" ? createBiquad("lowpass", 3800, SAMPLE_RATE, 0.7071) : null;
-    const rainMistBp = soundId === "rain" ? createBiquad("bandpass", 2500, SAMPLE_RATE, 0.65) : null;
-    const rainRoofLp = soundId === "rain" ? createBiquad("lowpass", 340, SAMPLE_RATE, 0.7071) : null;
-    const oceanSurfLp = soundId === "ocean" ? createBiquad("lowpass", 820, SAMPLE_RATE, 0.7071) : null;
-    const oceanDeepLp = soundId === "ocean" ? createBiquad("lowpass", 210, SAMPLE_RATE, 0.7071) : null;
+    const brownLp = soundId === "brown" ? createBiquad("lowpass", 1200, SAMPLE_RATE, 0.7071) : null;
+    const pinkLp = soundId === "pink" ? createBiquad("lowpass", 2800, SAMPLE_RATE, 0.7071) : null;
+    const whiteLp = soundId === "white" ? createBiquad("lowpass", 4200, SAMPLE_RATE, 0.7071) : null;
+    const fanPeak = soundId === "fan" ? createBiquad("peaking", 165, SAMPLE_RATE, 1.2, 2.4) : null;
+    const fanLp = soundId === "fan" ? createBiquad("lowpass", 860, SAMPLE_RATE, 0.7071) : null;
+    const fanBedLp = soundId === "fan" ? createBiquad("lowpass", 190, SAMPLE_RATE, 0.7071) : null;
+    const rainLp = soundId === "rain" ? createBiquad("lowpass", 3000, SAMPLE_RATE, 0.7071) : null;
+    const rainMistBp = soundId === "rain" ? createBiquad("bandpass", 2200, SAMPLE_RATE, 0.65) : null;
+    const rainRoofLp = soundId === "rain" ? createBiquad("lowpass", 320, SAMPLE_RATE, 0.7071) : null;
+    const oceanSurfLp = soundId === "ocean" ? createBiquad("lowpass", 740, SAMPLE_RATE, 0.7071) : null;
+    const oceanDeepLp = soundId === "ocean" ? createBiquad("lowpass", 200, SAMPLE_RATE, 0.7071) : null;
 
-    // Integer harmonics of 1 / LOOP_SECONDS ensure phase-locked seamless modulation
-    const twoPiOverLoop = (2 * Math.PI) / length;
+    // Integer harmonics of 1 / CYCLE_SECONDS align LFO phase at 0s and 10.5s handoff
+    const twoPiOverCycle = (2 * Math.PI) / cycleLen;
     const modInterval = 64;
 
     for (let i = 0; i < total; i++) {
       let s = 0;
 
       if (soundId === "white") {
-        s = mainHp.process(Math.random() * 2 - 1) * 0.36;
+        s = whiteLp.process(mainHp.process(Math.random() * 2 - 1)) * 0.42;
       } else if (soundId === "brown") {
         const w = Math.random() * 2 - 1;
         br = (br + 0.02 * w) / 1.02;
@@ -162,7 +162,7 @@
         p6 = wp * 0.115926;
 
         if (soundId === "pink") {
-          s = mainHp.process(pink);
+          s = pinkLp.process(mainHp.process(pink));
         } else {
           const wb = Math.random() * 2 - 1;
           br = (br + 0.02 * wb) / 1.02;
@@ -173,23 +173,23 @@
 
           if (soundId === "fan") {
             if ((i & (modInterval - 1)) === 0) {
-              fanLp.updateFreq(880 + Math.sin(twoPiOverLoop * 2 * phasePos) * 55);
+              fanLp.updateFreq(860 + Math.sin(twoPiOverCycle * 2 * phasePos) * 50);
             }
-            s = fanLp.process(fanPeak.process(mainHp.process(pink))) * 0.92 + fanBedLp.process(brownSample) * 0.48;
+            s = fanLp.process(fanPeak.process(mainHp.process(pink))) * 0.92 + fanBedLp.process(brownSample) * 0.52;
           } else if (soundId === "rain") {
             if ((i & (modInterval - 1)) === 0) {
-              rainMistBp.updateFreq(2500 + Math.sin(twoPiOverLoop * phasePos) * 320);
+              rainMistBp.updateFreq(2200 + Math.sin(twoPiOverCycle * phasePos) * 280);
             }
-            const mistMod = 0.20 + Math.sin(twoPiOverLoop * 3 * phasePos) * 0.045;
+            const mistMod = 0.18 + Math.sin(twoPiOverCycle * 3 * phasePos) * 0.04;
             s =
               rainLp.process(mainHp.process(pink)) * 0.92 +
-              rainMistBp.process(Math.random() * 2 - 1) * mistMod * 0.42 +
-              rainRoofLp.process(brownSample) * 0.32;
+              rainMistBp.process(Math.random() * 2 - 1) * mistMod * 0.4 +
+              rainRoofLp.process(brownSample) * 0.34;
           } else {
-            // Ocean: 1 calm wave cycle per LOOP_SECONDS over a continuous surf floor
-            const swell = Math.sin(twoPiOverLoop * phasePos);
+            // Ocean: 1 calm wave cycle per CYCLE_SECONDS over a continuous surf floor
+            const swell = Math.sin(twoPiOverCycle * phasePos);
             if ((i & (modInterval - 1)) === 0) {
-              oceanSurfLp.updateFreq(820 + swell * 360);
+              oceanSurfLp.updateFreq(740 + swell * 340);
             }
             s =
               oceanSurfLp.process(mainHp.process(pink)) * (0.76 + swell * 0.24) +
@@ -198,40 +198,28 @@
         }
       }
 
-      const out = toneLp.process(s);
       if (i >= warmupLen) {
-        raw[i - warmupLen] = out;
+        outBuf[i - warmupLen] = s;
       }
     }
 
-    // Equal-power crossfade tail into head for a click-free loop seam
-    const outBuf = new Float32Array(length);
-    for (let i = 0; i < length; i++) {
-      if (i < fadeLen) {
-        const theta = (i / fadeLen) * (Math.PI / 2);
-        outBuf[i] = raw[i] * Math.sin(theta) + raw[length + i] * Math.cos(theta);
-      } else {
-        outBuf[i] = raw[i];
-      }
-    }
     return outBuf;
   }
 
-  function buildWavBlobUrl(soundId, tone) {
-    const length = Math.floor(LOOP_SECONDS * SAMPLE_RATE);
-    const fadeLen = Math.floor(CROSSFADE_SECONDS * SAMPLE_RATE);
+  function buildWavBlobUrl(soundId) {
+    const totalLen = Math.floor(TOTAL_SECONDS * SAMPLE_RATE);
+    const cycleLen = Math.floor(CYCLE_SECONDS * SAMPLE_RATE);
     const warmupLen = Math.floor(WARMUP_SECONDS * SAMPLE_RATE);
-    const cutoffHz = toneToCutoffHz(tone);
 
-    const left = renderPresetChannel(soundId, cutoffHz, length, fadeLen, warmupLen);
-    const right = renderPresetChannel(soundId, cutoffHz, length, fadeLen, warmupLen);
+    const left = renderPresetChannel(soundId, totalLen, cycleLen, warmupLen);
+    const right = renderPresetChannel(soundId, totalLen, cycleLen, warmupLen);
 
     // Perceived loudness trim: white sounds brighter/louder at equal RMS
     const presetTrim = soundId === "white" ? 0.78 : soundId === "brown" ? 1.08 : 1.0;
 
     let sumSq = 0;
     let maxAbs = 0;
-    for (let i = 0; i < length; i++) {
+    for (let i = 0; i < totalLen; i++) {
       const l = left[i];
       const r = right[i];
       sumSq += l * l + r * r;
@@ -240,15 +228,13 @@
       if (al > maxAbs) maxAbs = al;
       if (ar > maxAbs) maxAbs = ar;
     }
-    const rms = Math.sqrt(sumSq / (length * 2)) || 1;
+    const rms = Math.sqrt(sumSq / (totalLen * 2)) || 1;
     let scale = (TARGET_RMS * presetTrim) / rms;
-    // Guarantee zero clipping without altering perceived balance
     if (maxAbs * scale > 0.94) {
       scale = 0.94 / maxAbs;
     }
 
-    // Interleaved stereo 16-bit PCM WAV
-    const dataBytes = length * 4;
+    const dataBytes = totalLen * 4;
     const buffer = new ArrayBuffer(44 + dataBytes);
     const view = new DataView(buffer);
     const writeStr = (offset, str) => {
@@ -270,7 +256,7 @@
     view.setUint32(40, dataBytes, true);
 
     let offset = 44;
-    for (let i = 0; i < length; i++) {
+    for (let i = 0; i < totalLen; i++) {
       view.setInt16(offset, Math.round(left[i] * scale * 32767), true);
       view.setInt16(offset + 2, Math.round(right[i] * scale * 32767), true);
       offset += 4;
@@ -281,194 +267,297 @@
 
   class SoundEngine {
     constructor() {
-      this.audio = null;
+      this.players = [null, null];
+      this.activeIdx = 0;
       this.currentUrl = null;
-      this.renderedKey = "";
+      this.renderedSound = "";
       this.isPlaying = false;
-      this.isSwappingSource = false;
+      this.isCrossfading = false;
       this.currentSound = "brown";
       this.volume = 100;
-      this.tone = 45;
-      this.fadeTimer = null;
       this.sleepFadeMultiplier = 1;
-      this.toneDebounce = null;
+      this.fadeTimer = null;
+      this.monitorTimer = null;
       this.onExternalStateChange = null;
     }
 
-    ensureAudio() {
-      if (this.audio) return this.audio;
+    createPlayer(idx) {
       const el = new Audio();
+      // Safety fallback only: crossfade hands off at 10.5s, well before 13.5s EOF
       el.loop = true;
       el.preload = "auto";
       el.setAttribute("playsinline", "");
       el.setAttribute("aria-hidden", "true");
 
-      // Sync UI if OS/Android pauses or resumes playback externally (e.g., phone call)
+      el.addEventListener("timeupdate", () => {
+        if (this.isPlaying && idx === this.activeIdx && !this.isCrossfading) {
+          if (el.currentTime >= CYCLE_SECONDS) {
+            this.startLoopCrossfade();
+          }
+        }
+      });
+
       el.addEventListener("pause", () => {
-        if (this.isSwappingSource) return;
+        if (idx !== this.activeIdx || this.isCrossfading) return;
         if (this.isPlaying) {
           this.isPlaying = false;
-          this.cancelVolumeRamp();
+          this.stopTimers();
           if (this.onExternalStateChange) this.onExternalStateChange(false);
         }
       });
+
       el.addEventListener("play", () => {
-        this.isSwappingSource = false;
+        if (idx !== this.activeIdx) return;
         if (!this.isPlaying) {
           this.isPlaying = true;
+          this.startMonitor();
           if (this.onExternalStateChange) this.onExternalStateChange(true);
         }
       });
 
-      this.audio = el;
       return el;
     }
 
-    ensureRendered(soundId, tone) {
-      const targetSound = soundId || this.currentSound;
-      const targetTone = tone !== undefined ? tone : this.tone;
-      const key = `${targetSound}:${targetTone}`;
-      const el = this.ensureAudio();
-      if (this.renderedKey === key && this.currentUrl) return;
+    ensurePlayers() {
+      if (!this.players[0]) this.players[0] = this.createPlayer(0);
+      if (!this.players[1]) this.players[1] = this.createPlayer(1);
+    }
 
-      const nextUrl = buildWavBlobUrl(targetSound, targetTone);
+    getEffectiveGain() {
+      return Math.max(0, Math.min(1, volumeToGain(this.volume) * this.sleepFadeMultiplier));
+    }
+
+    ensureRendered(soundId) {
+      const targetSound = soundId || this.currentSound;
+      this.ensurePlayers();
+      if (this.renderedSound === targetSound && this.currentUrl) return;
+
+      const nextUrl = buildWavBlobUrl(targetSound);
       const oldUrl = this.currentUrl;
       this.currentUrl = nextUrl;
-      this.renderedKey = key;
-      this.isSwappingSource = this.isPlaying;
-      el.src = nextUrl;
+      this.renderedSound = targetSound;
 
-      if (oldUrl) {
-        setTimeout(() => URL.revokeObjectURL(oldUrl), 1000);
-      }
       if (!this.isPlaying) {
-        this.isSwappingSource = false;
+        this.players[0].src = nextUrl;
+        this.players[1].src = nextUrl;
+        if (oldUrl) setTimeout(() => URL.revokeObjectURL(oldUrl), 1000);
+      } else {
+        // Defer old URL revocation until after preset crossfade completes
+        this.players[1 - this.activeIdx].src = nextUrl;
+        if (oldUrl) setTimeout(() => URL.revokeObjectURL(oldUrl), SWITCH_FADE_MS + 1500);
       }
     }
 
     prewarm() {
       try {
-        this.ensureRendered(this.currentSound, this.tone);
+        this.ensureRendered(this.currentSound);
       } catch (_) {}
     }
 
-    cancelVolumeRamp() {
+    stopTimers() {
       if (this.fadeTimer !== null) {
         clearInterval(this.fadeTimer);
         this.fadeTimer = null;
       }
-    }
-
-    rampVolumeTo(targetGain, durationMs, onDone) {
-      const el = this.ensureAudio();
-      this.cancelVolumeRamp();
-      const clampedTarget = Math.max(0, Math.min(1, targetGain));
-      const startGain = el.volume;
-      const startTime = Date.now();
-
-      if (durationMs <= 0) {
-        el.volume = clampedTarget;
-        if (onDone) onDone();
-        return;
+      if (this.monitorTimer !== null) {
+        clearInterval(this.monitorTimer);
+        this.monitorTimer = null;
       }
-
-      this.fadeTimer = setInterval(() => {
-        const progress = Math.min(1, (Date.now() - startTime) / durationMs);
-        el.volume = Math.max(0, Math.min(1, startGain + (clampedTarget - startGain) * progress));
-        if (progress >= 1) {
-          this.cancelVolumeRamp();
-          if (onDone) onDone();
-        }
-      }, 25);
     }
 
-    applyEffectiveVolume() {
-      if (!this.audio) return;
-      this.audio.volume = Math.max(0, Math.min(1, volumeToGain(this.volume) * this.sleepFadeMultiplier));
-    }
-
-    async play(soundId) {
-      if (soundId) this.currentSound = soundId;
-      clearTimeout(this.toneDebounce);
-      this.sleepFadeMultiplier = 1;
-
-      const el = this.ensureAudio();
-      this.ensureRendered(this.currentSound, this.tone);
-
-      const target = volumeToGain(this.volume);
-      // Start slightly above zero so Android recognizes active audible playback immediately
-      el.volume = Math.min(target, Math.max(0.05, target * 0.15));
-      this.isPlaying = true;
-      await el.play();
-      this.rampVolumeTo(target, FADE_IN_MS);
-    }
-
-    setSound(soundId) {
-      this.currentSound = soundId;
-      clearTimeout(this.toneDebounce);
-      if (!this.isPlaying) {
-        this.ensureRendered(soundId, this.tone);
-        return;
-      }
-      this.ensureRendered(soundId, this.tone);
-      const target = volumeToGain(this.volume) * this.sleepFadeMultiplier;
-      this.audio.volume = Math.min(target, Math.max(0.05, target * 0.25));
-      this.audio.play().catch(() => {
-        this.isSwappingSource = false;
-      });
-      this.rampVolumeTo(target, 280);
-    }
-
-    pause(immediate) {
-      if (!this.audio) {
-        this.isPlaying = false;
-        return;
-      }
-      this.isPlaying = false;
-      this.isSwappingSource = false;
-      clearTimeout(this.toneDebounce);
-
-      if (immediate) {
-        this.cancelVolumeRamp();
-        this.audio.pause();
-        this.sleepFadeMultiplier = 1;
-        return;
-      }
-
-      this.rampVolumeTo(0, FADE_OUT_MS, () => {
-        if (!this.isPlaying && this.audio) {
-          this.audio.pause();
-        }
-      });
-    }
-
-    setVolume(volume) {
-      this.volume = Math.max(0, Math.min(100, Number(volume) || 0));
-      if (!this.audio || !this.isPlaying) return;
-      this.cancelVolumeRamp();
-      this.applyEffectiveVolume();
-    }
-
-    setTone(tone) {
-      this.tone = Math.max(0, Math.min(100, Number(tone) || 0));
-      clearTimeout(this.toneDebounce);
-      this.toneDebounce = setTimeout(() => {
-        const wasPlaying = this.isPlaying;
-        this.ensureRendered(this.currentSound, this.tone);
-        if (wasPlaying && this.audio) {
-          this.applyEffectiveVolume();
-          this.audio.play().catch(() => {
-            this.isSwappingSource = false;
-          });
+    startMonitor() {
+      if (this.monitorTimer !== null) clearInterval(this.monitorTimer);
+      this.monitorTimer = setInterval(() => {
+        if (!this.isPlaying || this.isCrossfading) return;
+        const active = this.players[this.activeIdx];
+        if (active && active.currentTime >= CYCLE_SECONDS) {
+          this.startLoopCrossfade();
         }
       }, 150);
     }
 
+    startLoopCrossfade() {
+      if (!this.isPlaying || this.isCrossfading) return;
+      const outIdx = this.activeIdx;
+      const inIdx = 1 - outIdx;
+      const outgoing = this.players[outIdx];
+      const incoming = this.players[inIdx];
+
+      this.isCrossfading = true;
+      this.activeIdx = inIdx;
+
+      if (incoming.src !== this.currentUrl) {
+        incoming.src = this.currentUrl;
+      }
+      try {
+        incoming.currentTime = 0;
+      } catch (_) {}
+      incoming.volume = 0;
+
+      const playPromise = incoming.play();
+      if (playPromise && playPromise.catch) {
+        playPromise.catch(() => {
+          // If browser blocks secondary play, fall back to keeping outgoing active
+          this.activeIdx = outIdx;
+          this.isCrossfading = false;
+        });
+      }
+
+      const startTime = Date.now();
+      if (this.fadeTimer !== null) clearInterval(this.fadeTimer);
+      this.fadeTimer = setInterval(() => {
+        const t = Math.min(1, (Date.now() - startTime) / CROSSFADE_MS);
+        const eff = this.getEffectiveGain();
+        const theta = t * (Math.PI / 2);
+        outgoing.volume = Math.max(0, Math.min(1, eff * Math.cos(theta)));
+        incoming.volume = Math.max(0, Math.min(1, eff * Math.sin(theta)));
+
+        if (t >= 1) {
+          clearInterval(this.fadeTimer);
+          this.fadeTimer = null;
+          outgoing.pause();
+          try {
+            outgoing.currentTime = 0;
+          } catch (_) {}
+          if (this.isPlaying) {
+            incoming.volume = eff;
+          }
+          this.isCrossfading = false;
+        }
+      }, 25);
+    }
+
+    crossfadeToNewSound() {
+      const outIdx = this.activeIdx;
+      const inIdx = 1 - outIdx;
+      const outgoing = this.players[outIdx];
+      const incoming = this.players[inIdx];
+
+      this.isCrossfading = true;
+      this.activeIdx = inIdx;
+      try {
+        incoming.currentTime = 0;
+      } catch (_) {}
+      incoming.volume = 0;
+      incoming.play().catch(() => {
+        this.isCrossfading = false;
+      });
+
+      const startTime = Date.now();
+      if (this.fadeTimer !== null) clearInterval(this.fadeTimer);
+      this.fadeTimer = setInterval(() => {
+        const t = Math.min(1, (Date.now() - startTime) / SWITCH_FADE_MS);
+        const eff = this.getEffectiveGain();
+        const theta = t * (Math.PI / 2);
+        outgoing.volume = Math.max(0, Math.min(1, eff * Math.cos(theta)));
+        incoming.volume = Math.max(0, Math.min(1, eff * Math.sin(theta)));
+
+        if (t >= 1) {
+          clearInterval(this.fadeTimer);
+          this.fadeTimer = null;
+          outgoing.pause();
+          outgoing.src = this.currentUrl;
+          try {
+            outgoing.currentTime = 0;
+          } catch (_) {}
+          if (this.isPlaying) {
+            incoming.volume = eff;
+          }
+          this.isCrossfading = false;
+        }
+      }, 25);
+    }
+
+    async play(soundId) {
+      if (soundId) this.currentSound = soundId;
+      this.sleepFadeMultiplier = 1;
+      this.stopTimers();
+      this.isCrossfading = false;
+
+      this.ensureRendered(this.currentSound);
+      const active = this.players[this.activeIdx];
+      const standby = this.players[1 - this.activeIdx];
+      standby.pause();
+      if (active.src !== this.currentUrl) active.src = this.currentUrl;
+      if (standby.src !== this.currentUrl) standby.src = this.currentUrl;
+
+      const target = this.getEffectiveGain();
+      active.volume = Math.min(target, Math.max(0.05, target * 0.15));
+      this.isPlaying = true;
+      await active.play();
+      this.startMonitor();
+
+      const startGain = active.volume;
+      const startTime = Date.now();
+      this.fadeTimer = setInterval(() => {
+        const t = Math.min(1, (Date.now() - startTime) / FADE_IN_MS);
+        const eff = this.getEffectiveGain();
+        active.volume = Math.max(0, Math.min(1, startGain + (eff - startGain) * t));
+        if (t >= 1) {
+          clearInterval(this.fadeTimer);
+          this.fadeTimer = null;
+        }
+      }, 25);
+    }
+
+    setSound(soundId) {
+      this.currentSound = soundId;
+      if (!this.isPlaying) {
+        this.ensureRendered(soundId);
+        return;
+      }
+      if (this.renderedSound === soundId) return;
+      this.ensureRendered(soundId);
+      this.crossfadeToNewSound();
+    }
+
+    pause(immediate) {
+      this.isPlaying = false;
+      this.isCrossfading = false;
+      this.stopTimers();
+
+      if (!this.players[0]) return;
+      const active = this.players[this.activeIdx];
+      const standby = this.players[1 - this.activeIdx];
+      standby.pause();
+
+      if (immediate) {
+        active.pause();
+        this.sleepFadeMultiplier = 1;
+        return;
+      }
+
+      const startGain = active.volume;
+      const startTime = Date.now();
+      this.fadeTimer = setInterval(() => {
+        const t = Math.min(1, (Date.now() - startTime) / FADE_OUT_MS);
+        active.volume = Math.max(0, Math.min(1, startGain * (1 - t)));
+        if (t >= 1) {
+          clearInterval(this.fadeTimer);
+          this.fadeTimer = null;
+          if (!this.isPlaying) active.pause();
+        }
+      }, 25);
+    }
+
+    setVolume(volume) {
+      this.volume = Math.max(0, Math.min(100, Number(volume) || 0));
+      if (!this.isPlaying || this.isCrossfading || !this.players[this.activeIdx]) return;
+      if (this.fadeTimer !== null) {
+        clearInterval(this.fadeTimer);
+        this.fadeTimer = null;
+      }
+      this.players[this.activeIdx].volume = this.getEffectiveGain();
+    }
+
     setSleepFadeFactor(factor) {
       this.sleepFadeMultiplier = Math.max(0, Math.min(1, factor));
-      if (!this.isPlaying || !this.audio) return;
-      this.cancelVolumeRamp();
-      this.applyEffectiveVolume();
+      if (!this.isPlaying || this.isCrossfading || !this.players[this.activeIdx]) return;
+      if (this.fadeTimer !== null) {
+        clearInterval(this.fadeTimer);
+        this.fadeTimer = null;
+      }
+      this.players[this.activeIdx].volume = this.getEffectiveGain();
     }
   }
 

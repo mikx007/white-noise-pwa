@@ -31,14 +31,14 @@ Presets are hand-tuned for both **sleep comfort** and **airplane cabin masking**
 6. **Ocean** — Slow, smooth `10.5s` phase-locked swell on warm pink noise over a steady deep brown surf floor (never drops to silence).
 
 ### Controls & UX
-- **Single large Play / Pause button** with smooth fade-in and fade-out ramps.
+- **Single large Play / Pause button** (`8.5rem`) with smooth fade-in and fade-out ramps (no redundant sound text underneath—active sound tile shows selection).
 - **Sound picker** — Simple, calm `3 × 2` grid for the 6 tuned presets.
-- **Volume slider** — Secondary control below sounds, **defaults to `100%`** so Android hardware volume buttons act as the main loudness control.
 - **Sleep timer:**
   - **Plays forever by default** (`Off`).
-  - Simple custom timer design (quick chips `Off`, `15m`, `30m`, `60m`, plus inline `Custom` stepper `1–720 min`) with a **gradual fade-out** before stopping.
+  - Simple custom timer design (quick chips `Off`, `15m`, `30m`, `60m`, plus inline `Custom` stepper `1–720 min`) with a **gradual fade-out** before stopping; countdown text only appears when a timer is set.
+- **Volume slider** — Quiet, unboxed secondary row at the bottom, **defaults to `100%`** so Android hardware volume buttons act as the main loudness control.
 - **Lock-screen / notification controls (Media Session API):** Play/pause and current sound name on Android lock screen and Bluetooth/headphone buttons (**verified working on Android Chrome**).
-- **Theme:** Automatic **Light / Dark mode** following system preference (`prefers-color-scheme`).
+- **Theme:** Automatic **Light / Dark mode** following system preference (`prefers-color-scheme`) with a warm bedtime palette — **linen & terracotta** (`#f7f2ea` / `#9a522f`) in light mode, **espresso & candlelit amber** (`#14100d` / `#e09b63`) in dark mode, matching icons.
 - **Persistence:** Single versioned `localStorage` key (`wn_state_v1`) remembering last sound, volume, and custom timer duration (timer active state defaults to `Off` / forever on load).
 - **PWA & Offline:** `manifest.webmanifest`, `192×192` + `512×512` (`any` + `maskable`) icons, `apple-touch-icon.png`, and a minimal `sw.js` precaching all files using relative paths for GitHub Pages.
 

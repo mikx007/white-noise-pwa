@@ -30,12 +30,8 @@
 ## Phase 3: GitHub Pages Deploy & Android Verification
 - [x] Add GitHub Pages workflow (`.github/workflows/pages.yml`) publishing only static app files (`_site/`).
 - [x] Enable GitHub Pages (`build_type: workflow`, HTTPS enforced) and verify live URL (`https://mikx007.github.io/white-noise-pwa/`) returns `200` for `/`, `manifest.webmanifest`, `sw.js`, `styles.css`, `audio.js`, `app.js`, and icons.
-- [x] Verify Android lock-screen Play/Pause button works on real device (`quiet-v4`).
-- [ ] Verify `quiet-v5` on Android Chrome:
-  - Loop snap eliminated across multiple `10.5s` handoffs (screen on and locked)
-  - Lock-screen Play/Pause stays visible continuously across handoffs
-  - Offline reload in airplane mode
-  - Sleep timer fade-out while the screen is off
-  - Listening test on phone speakers, earbuds, and flights
+- [x] Verify Android lock-screen Play/Pause button works on real device (`quiet-v4`) and gapless dual-`<audio>` crossfade works (`quiet-v5`).
+- [x] Switch to warm linen/terracotta (light) and espresso/amber (dark) theme with matching icons and simplified unboxed UX (`quiet-v6`).
+- [ ] Long-session overnight/Doze check, offline reload in airplane mode, and listening tests on flights/earbuds.
 - [ ] Optional maintenance: bump GitHub Actions (`checkout`, `configure-pages`, `upload-pages-artifact`, `deploy-pages`) when newer Node 24 releases are desired.
 - [ ] Record test findings and any fixes in `docs/research.md`.

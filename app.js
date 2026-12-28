@@ -58,7 +58,6 @@
   // DOM refs
   const playBtn = document.getElementById("play-btn");
   const statusText = document.getElementById("status-text");
-  const activeSoundLabel = document.getElementById("active-sound-label");
   const soundBtns = Array.from(document.querySelectorAll(".sound-btn"));
   const volumeSlider = document.getElementById("volume-slider");
   const volumeOutput = document.getElementById("volume-output");
@@ -122,7 +121,6 @@
     const label = window.SOUND_LABELS[state.sound] || "Brown";
     playBtn.setAttribute("aria-pressed", String(engine.isPlaying));
     playBtn.setAttribute("aria-label", engine.isPlaying ? `Pause ${label}` : `Play ${label}`);
-    activeSoundLabel.textContent = label;
 
     for (const btn of soundBtns) {
       btn.setAttribute("aria-pressed", String(btn.dataset.sound === state.sound));
@@ -165,7 +163,7 @@
     }
 
     if (timerMinutes === 0) {
-      timerRemainingEl.textContent = "Forever";
+      timerRemainingEl.textContent = "";
     } else if (timerEndAt && engine.isPlaying) {
       timerRemainingEl.textContent = formatRemaining(timerEndAt - Date.now());
     } else {

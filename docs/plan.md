@@ -1,39 +1,40 @@
 # Implementation Plan
 
 **Last updated:** 2026-12-28  
-**Status:** Phase 0 (docs & planning) complete — ready to scaffold MVP.
+**Status:** Phases 1 & 2 complete; deployed to GitHub Pages. Real Android device check pending.
 
 > Keep this plan updated as phases finish or priorities shift. Record any technical/platform discoveries in [`research.md`](./research.md).
 
 ---
 
 ## Phase 1: Public GitHub Repo & Minimal App Skeleton
-- [ ] Confirm repository name and create/push public GitHub repo (e.g., `white-noise-pwa`).
-- [ ] Set up clean static structure (zero bundler/framework):
+- [x] Confirm repository name and create/push public GitHub repo (`white-noise-pwa`).
+- [x] Set up clean static structure (zero bundler/framework):
   - `index.html`
-  - `styles.css` (auto light/dark via `prefers-color-scheme`)
-  - `audio.js` (Web Audio procedural engine with seamless crossfaded buffers + volume-normalized presets)
-  - `app.js` (UI state, `localStorage` persistence, sleep timer with fade-out, Media Session lock-screen controls)
+  - `styles.css` (auto light/dark via `color-scheme` + `light-dark()` with `prefers-color-scheme` fallback)
+  - `audio.js` (Web Audio procedural engine with 3 reused stereo seamless crossfaded base buffers + 6 gain-matched presets)
+  - `app.js` (UI state, `wn_state_v1` `localStorage` persistence, sleep timer with hardware-clock fade-out, Media Session lock-screen controls, `beforeinstallprompt`)
   - `sw.js` (minimal precache Service Worker with relative paths)
   - `manifest.webmanifest`
   - `icons/` (`192×192`, `512×512` any, `512×512` maskable, `180×180` apple-touch-icon)
-- [ ] Keep total payload (excluding icons) `< 50 KB`.
+- [x] Keep total payload (excluding icons) under 50 KiB (`49.3 KiB` raw / `12.0 KiB` gzipped).
 
 ## Phase 2: Audio Tuning & UX Polish
-- [ ] Implement all 6 sounds: **Brown**, **Pink**, **White**, **Fan**, **Rain**, **Ocean**.
-- [ ] Match perceived loudness across presets so switching never jumps in volume.
-- [ ] Tune default **Tone / Warmth** slider position so sounds are soft and pleasant out of the box.
-- [ ] Design simple **Play-forever default** + **custom sleep timer** (e.g., `Off` default, quick presets like `15m`, `30m`, `60m`, and simple custom minutes input/stepper) with gradual fade-out at completion.
-- [ ] Wire `Media Session` metadata + play/pause handlers for Android lock screen.
-- [ ] Add a brief, non-intrusive volume/masking tip grounded in `docs/research.md` (no clutter, no hype).
+- [x] Implement all 6 sounds: **Brown**, **Pink**, **White**, **Fan**, **Rain**, **Ocean**.
+- [x] Normalize base buffer RMS (`0.1800`) and approximate perceived loudness across presets (attenuated White, gentle low-pass shaping).
+- [x] Tune default **Tone / Warmth** slider position (`45%`, ~`2046 Hz` low-pass) so sounds start soft and comfortable.
+- [x] Implement **Play-forever default** (`Off`) + quick chips (`15m`, `30m`, `60m`) + inline **Custom** stepper (`1–720 min`) with gradual fade-out scheduled on `AudioContext.currentTime`.
+- [x] Wire `Media Session` metadata + play/pause/stop handlers + silent looping WAV keepalive for Android lock-screen playback.
+- [x] Add a single-line low-volume masking tip grounded in `docs/research.md`.
+- [x] Verify UI, controls, custom timer countdown, zero horizontal overflow, and asset HTTP `200`s at `390×844` mobile viewport.
 
 ## Phase 3: GitHub Pages Deploy & Android Verification
-- [ ] Add GitHub Pages workflow (`.github/workflows/pages.yml`) or enable Pages from `main`.
-- [ ] Verify `manifest.webmanifest`, icons, and `sw.js` return `200` on the live `github.io` URL.
-- [ ] Verify offline reload in DevTools → Application → Offline.
+- [x] Add GitHub Pages workflow (`.github/workflows/pages.yml`) publishing only static app files (`_site/`).
+- [ ] Verify `manifest.webmanifest`, icons, and `sw.js` return `200` on the live `github.io` URL and check offline reload in DevTools → Application → Offline.
 - [ ] Test on a real **Android Chrome** device (installed Home Screen PWA):
-  - Screen-off / locked background playback stability
-  - Lock-screen and headphone play/pause buttons
+  - Screen-off / locked background playback stability (30m–8h)
+  - Lock-screen and Bluetooth/headphone play/pause buttons
   - Light/dark auto theme switching
   - Sleep timer fade-out while screen is off
+  - Listening test on phone speakers and earbuds (fine-tune filter frequencies, Ocean LFO depth/period, and default Tone)
 - [ ] Record test findings and any fixes in `docs/research.md`.

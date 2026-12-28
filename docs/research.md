@@ -88,7 +88,16 @@ To make all 6 synthesized sounds genuinely pleasant (not harsh or robotic):
 
 ## 4. Open Technical Research Items (to update during build/testing)
 
-- [ ] **Android Chrome background Web Audio behavior:** Verify whether screen-off / background tab playback stays alive reliably across long sessions (30m–8h) with pure Web Audio vs. routing/pairing with a Media Session `<audio>` element or Wake/Media controls.
-- [ ] **Bluetooth & headphone play/pause:** Verify `navigator.mediaSession.setActionHandler('play' | 'pause')` works cleanly on Android lock screen and earbuds.
-- [ ] **CPU & battery check:** Compare single precomputed looping `AudioBuffer` + `BiquadFilterNode` + slow `OscillatorNode` LFO (for Ocean) on Android battery usage.
-- [ ] **Listening test:** Tune exact filter frequencies, Q factors, Ocean LFO period/depth, and default Tone position by ear on both phone speakers and earbuds.
+- [ ] **Android Chrome background Web Audio behavior:** Implemented a tiny in-memory silent looping WAV `<audio>` keepalive (started synchronously inside the user gesture before `await ctx.resume()`) paired with `Media Session` metadata/handlers. Still needs real Android device testing across long locked sessions (30m–8h).
+- [ ] **Bluetooth & headphone play/pause:** Verify `navigator.mediaSession.setActionHandler('play' | 'pause' | 'stop')` works cleanly on Android lock screen and earbuds.
+- [ ] **CPU & battery check:** Verify the 3 reused stereo 6s looping `AudioBuffer`s + lightweight `BiquadFilterNode` + slow `OscillatorNode` LFO (Fan/Rain/Ocean) battery profile on Android.
+- [ ] **Listening test:** Tune exact filter frequencies, Q factors, Ocean LFO period/depth, and default Tone position (`45%`, ~`2046 Hz`) by ear on both phone speakers and earbuds.
+
+### Verified Baseline Metrics (2026-12-28)
+- App shell size (excluding icons): **50,508 bytes (`49.3 KiB`) raw**, **`12,252 bytes (12.0 KiB)` gzipped**.
+- Decorrelated stereo base buffers (6s loop, 1s equal-power crossfade, 0.5s warmup, normalized at `48 kHz`):
+  - `white`: RMS `0.1800`, peak `0.4346`, `0` NaNs.
+  - `pink`: RMS `0.1800`, peak `0.7827`, `0` NaNs, loop seam delta `0.0337`.
+  - `brown`: RMS `0.1800`, peak `0.7306`, `0` NaNs, loop seam delta `0.0375`.
+- Sleep timer fade-out is scheduled directly on `AudioContext.currentTime` (up to `20s`, capped at `25%` of duration) so JS throttling while locked does not cause abrupt cuts.
+- Verified at `390×844` mobile viewport: zero console errors, zero horizontal overflow, Play/Pause, sound switching, sliders, custom timer (`25m`) countdown, and HTTP `200` on `manifest.webmanifest`, `sw.js`, and `icons/icon-192.png`.

@@ -88,8 +88,11 @@ To make all 6 synthesized sounds genuinely pleasant (not harsh or robotic):
 
 ## 4. Open Technical Research Items (to update during build/testing)
 
-- [ ] **Android Chrome background Web Audio behavior:** Implemented a tiny in-memory silent looping WAV `<audio>` keepalive (started synchronously inside the user gesture before `await ctx.resume()`) paired with `Media Session` metadata/handlers. Still needs real Android device testing across long locked sessions (30m–8h).
-- [ ] **Bluetooth & headphone play/pause:** Verify `navigator.mediaSession.setActionHandler('play' | 'pause' | 'stop')` works cleanly on Android lock screen and earbuds.
+- [x] **Android Chrome background Web Audio & Media Session notification requirement (2026-12-28):**
+  - Chrome on Android only treats a page/PWA as active media (surfacing lock-screen/notification `Media Session` controls and preventing `AudioHardening` background muting) when an `HTMLMediaElement` is playing media **`>= 5 seconds`** long with **non-silent samples** (reported in real-world Android 16 PWA testing, e.g. [bookorbit#2124](https://github.com/bookorbit/bookorbit/issues/2124)).
+  - Updated `audio.js` keepalive from a `0.25s` pure-silence WAV to a **`10s` mono `8 kHz` 16-bit PCM Blob URL with `±1` LSB amplitude (`~-90 dBFS`)**. Still needs live verification on the user's Android device.
+- [ ] **Android Home Screen widgets vs. PWAs:** Pure web PWAs cannot register native Android launcher widgets (`AppWidgetProvider`). Workarounds: manifest `shortcuts` (long-press icon menu) or wrapping the PWA in a minimal Android shell (e.g., Trusted Web Activity / native widget) if a persistent home-screen play widget is ever needed.
+- [ ] **Bluetooth & headphone play/pause:** Verify `navigator.mediaSession.setActionHandler('play' | 'pause' | 'stop')` works cleanly on Android lock screen and earbuds after the `10s` keepalive update.
 - [ ] **CPU & battery check:** Verify the 3 reused stereo 6s looping `AudioBuffer`s + lightweight `BiquadFilterNode` + slow `OscillatorNode` LFO (Fan/Rain/Ocean) battery profile on Android.
 - [ ] **Listening test:** Tune exact filter frequencies, Q factors, Ocean LFO period/depth, and default Tone position (`45%`, ~`2046 Hz`) by ear on both phone speakers and earbuds.
 

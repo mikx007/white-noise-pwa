@@ -26,29 +26,39 @@
   const SWITCH_FADE_OUT_S = 0.35;
   const SWITCH_FADE_IN_S = 0.45;
 
-  function createSilentWavUrl() {
-    // 0.25s mono 8 kHz 8-bit unsigned silence (value 128) for Android Media Session keepalive
+  function createKeepAliveWavUrl() {
+    // 10s mono 8 kHz 16-bit PCM Blob URL with inaudible ±1 LSB samples (~-90 dBFS).
+    // Chrome on Android requires >= 5s non-silent HTMLMediaElement playback to show
+    // Media Session lock-screen/notification controls and avoid background muting.
     const sampleRate = 8000;
-    const numSamples = 2000;
-    const buffer = new ArrayBuffer(44 + numSamples);
+    const durationSeconds = 10;
+    const numSamples = sampleRate * durationSeconds;
+    const dataBytes = numSamples * 2;
+    const buffer = new ArrayBuffer(44 + dataBytes);
     const view = new DataView(buffer);
     const writeStr = (offset, str) => {
       for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
     };
     writeStr(0, "RIFF");
-    view.setUint32(4, 36 + numSamples, true);
+    view.setUint32(4, 36 + dataBytes, true);
     writeStr(8, "WAVE");
     writeStr(12, "fmt ");
     view.setUint32(16, 16, true);
     view.setUint16(20, 1, true); // PCM
     view.setUint16(22, 1, true); // mono
     view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate, true);
-    view.setUint16(32, 1, true);
-    view.setUint16(34, 8, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true); // block align
+    view.setUint16(34, 16, true); // bits per sample
     writeStr(36, "data");
-    view.setUint32(40, numSamples, true);
-    new Uint8Array(buffer, 44).fill(128);
+    view.setUint32(40, dataBytes, true);
+    for (let i = 0; i < numSamples; i++) {
+      // Gentle ±1 LSB dither so samples are non-zero yet far below audible floor
+      view.setInt16(44 + i * 2, i % 2 === 0 ? 1 : -1, true);
+    }
+    if (typeof Blob !== "undefined" && typeof URL !== "undefined" && URL.createObjectURL) {
+      return URL.createObjectURL(new Blob([buffer], { type: "audio/wav" }));
+    }
     let binary = "";
     const bytes = new Uint8Array(buffer);
     for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
@@ -169,7 +179,7 @@
 
       if (!this.keepAliveAudio && typeof Audio !== "undefined") {
         // Helps Android Chrome keep Web Audio active on lock screen with Media Session
-        const el = new Audio(createSilentWavUrl());
+        const el = new Audio(createKeepAliveWavUrl());
         el.loop = true;
         el.preload = "auto";
         el.setAttribute("aria-hidden", "true");

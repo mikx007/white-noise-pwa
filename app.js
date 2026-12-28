@@ -95,13 +95,15 @@
     const fullTitle = ["brown", "pink", "white"].includes(state.sound) ? `${label} noise` : label;
 
     try {
+      const icon192 = new URL("./icons/icon-192.png", window.location.href).href;
+      const icon512 = new URL("./icons/icon-512.png", window.location.href).href;
       navigator.mediaSession.metadata = new MediaMetadata({
         title: fullTitle,
         artist: "Quiet",
         album: "Background sound",
         artwork: [
-          { src: "./icons/icon-192.png", sizes: "192x192", type: "image/png" },
-          { src: "./icons/icon-512.png", sizes: "512x512", type: "image/png" },
+          { src: icon192, sizes: "192x192", type: "image/png" },
+          { src: icon512, sizes: "512x512", type: "image/png" },
         ],
       });
       navigator.mediaSession.playbackState = engine.isPlaying ? "playing" : "paused";
@@ -116,6 +118,17 @@
       navigator.mediaSession.setActionHandler("stop", () => stopPlayback());
     } catch (_) {}
   }
+
+  engine.onExternalStateChange = () => {
+    if (!engine.isPlaying) {
+      clearTimerInterval();
+      timerEndAt = null;
+    } else if (timerMinutes > 0 && !timerEndAt) {
+      applyTimerToEngine();
+    }
+    updateMediaSession();
+    updateUI();
+  };
 
   function updateUI() {
     const label = window.SOUND_LABELS[state.sound] || "Brown";
@@ -188,11 +201,19 @@
   function scheduleTimerTick() {
     clearTimerInterval();
     if (!timerEndAt || !engine.isPlaying) return;
+    const totalMs = Math.max(1000, timerMinutes * 60 * 1000);
+    const fadeMs = Math.min(20000, Math.max(1000, totalMs * 0.25));
+
     timerTickId = setInterval(() => {
       const remaining = timerEndAt - Date.now();
       if (remaining <= 0) {
         completeSleepTimer();
       } else {
+        if (remaining < fadeMs) {
+          engine.setSleepFadeFactor(remaining / fadeMs);
+        } else {
+          engine.setSleepFadeFactor(1);
+        }
         updateTimerUI();
         updateStatus();
       }
@@ -204,11 +225,11 @@
     if (timerMinutes > 0) {
       const seconds = timerMinutes * 60;
       timerEndAt = Date.now() + seconds * 1000;
-      engine.scheduleTimerFade(seconds, 20);
+      engine.setSleepFadeFactor(1);
       scheduleTimerTick();
     } else {
       timerEndAt = null;
-      engine.cancelTimerFade();
+      engine.setSleepFadeFactor(1);
       clearTimerInterval();
     }
   }
@@ -220,7 +241,7 @@
     } else if (timerMinutes === 0) {
       timerEndAt = null;
       clearTimerInterval();
-      engine.cancelTimerFade();
+      engine.setSleepFadeFactor(1);
     } else {
       timerEndAt = null;
       clearTimerInterval();
@@ -384,4 +405,5 @@
   registerMediaSessionHandlers();
   updateUI();
   updateMediaSession();
+  setTimeout(() => engine.prewarm(), 0);
 })();

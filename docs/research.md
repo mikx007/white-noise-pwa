@@ -90,22 +90,19 @@ To make all 6 synthesized sounds genuinely pleasant (not harsh or robotic):
 
 - [x] **Android Chrome background Web Audio & Media Session notification requirement (2026-12-28):**
   - Per [Chrome's Media Session guide](https://developer.chrome.com/blog/media-session), **Web Audio alone does not request Android Audio Focus**; Chrome for Android requires an `HTMLMediaElement` (`<audio>`) playing **`>= 5s`** media to surface lock-screen/notification controls and avoid `AudioHardening` background muting (e.g. [bookorbit#2124](https://github.com/bookorbit/bookorbit/issues/2124)).
-  - Updated `audio.js` keepalive from a `0.25s` pure-silence WAV to a **`10s` mono `8 kHz` 16-bit PCM Blob URL with `±1` LSB amplitude (`~-90 dBFS`)**.
-  - **Other solutions evaluated (if keepalive still fails or we want even lower battery):**
-    1. **Play generated sound directly in `<audio loop>` (recommended fallback):** Render a seamless `10–20s` uncompressed WAV Blob via `OfflineAudioContext` (or JS) and play it natively through `<audio>` while keeping `AudioContext` suspended. Uncompressed WAV avoids MP3 loop-padding gaps, guarantees native Android Audio Focus + lock-screen card, and eliminates dual audio pipelines. Trade-off: Tone slider re-renders on release/debounce (or uses Web Audio briefly while dragging).
-    2. **`MediaStreamDestination` → `<audio>.srcObject`:** Pipes live Web Audio output into `<audio>`, avoiding a second buffer, but Chromium treats `MediaStream` sources as live/uncontrollable in several builds so lock-screen controls are less reliable.
-    3. **Native Android wrapper (TWA / minimal shell):** Guarantees OS `MediaSessionService`, home-screen widget, and Quick Settings tile, at the cost of maintaining an APK.
-    4. **OS setting check:** Ensure `Settings → Apps → Chrome → Notifications → Media playback` and Chrome `Site settings → Sound` are enabled.
+  - **Real-device test result:** The `10s` inaudible (`±1` LSB, `~-90 dBFS`) keepalive `<audio>` track alongside Web Audio still did **not** surface lock-screen controls on the user's Android device.
+  - **Shipped fix (`quiet-v4`):** Replaced the dual Web Audio + keepalive engine with a **pure-JS RBJ biquad renderer** synthesizing a **seamless, phase-locked `10.5s` stereo `24 kHz` 16-bit PCM WAV Blob (`~0.96 MB` RAM)** played directly through `<audio loop>`. No `AudioContext` runs overnight, no dual audio pipelines, native Audio Focus, and absolute artwork URLs in `MediaMetadata`.
+  - **Other fallback if OS still suppresses card:** Check `Settings → Apps → Chrome → Notifications → Media playback` and Chrome `Site settings → Sound`; or consider a minimal Android wrapper (TWA / native `MediaSessionService`).
 - [ ] **Android Home Screen widgets vs. PWAs:** Pure web PWAs cannot register native Android launcher widgets (`AppWidgetProvider`). Workarounds: manifest `shortcuts` (long-press icon menu) or wrapping the PWA in a minimal Android shell (e.g., Trusted Web Activity / native widget) if a persistent home-screen play widget is ever needed.
-- [ ] **Bluetooth & headphone play/pause:** Verify `navigator.mediaSession.setActionHandler('play' | 'pause' | 'stop')` works cleanly on Android lock screen and earbuds after the `10s` keepalive update.
-- [ ] **CPU & battery check:** Verify the 3 reused stereo 6s looping `AudioBuffer`s + lightweight `BiquadFilterNode` + slow `OscillatorNode` LFO (Fan/Rain/Ocean) battery profile on Android.
-- [ ] **Listening test:** Tune exact filter frequencies, Q factors, Ocean LFO period/depth, and default Tone position (`45%`, ~`2046 Hz`) by ear on both phone speakers and earbuds.
+- [ ] **Bluetooth & headphone play/pause:** Verify `navigator.mediaSession.setActionHandler('play' | 'pause' | 'stop')` works cleanly on Android lock screen and earbuds with `quiet-v4`.
+- [ ] **CPU & battery check:** Verify overnight battery usage on Android with the single `<audio loop>` WAV Blob engine.
+- [ ] **Listening test:** Tune exact filter frequencies, Q factors, Ocean LFO period/depth, and default Tone position (`45%`, ~`1746 Hz` at `24 kHz`) by ear on both phone speakers and earbuds.
 
-### Expected Efficiency, Data & Memory Budget (Current Build)
-- **Network / disk data:** ~`12 KiB` gzipped app shell (`49.3 KiB` raw) + ~`76 KiB` PNG icons once; **`0 bytes`** thereafter (offline precached).
-- **RAM (audio buffers at `48 kHz`):** Each `6s` stereo Float32 buffer = `~2.30 MB` (allocated lazily). Max `3` base buffers (`white`, `pink`, `brown`) = `~6.9 MB` + `~0.16 MB` keepalive WAV = **`~7 MB` audio RAM** (plus normal browser tab overhead).
-- **CPU / battery:** Very low — no per-sample JS loop (`ScriptProcessorNode`/`AudioWorklet`), just native C++ buffer playback + 2–4 `BiquadFilterNode`s. Running the separate `8 kHz` keepalive `<audio>` adds a tiny dual-stream mixing cost; moving to direct `<audio loop>` WAV Blob playback removes even that overhead.
-- **Note on sleep timer:** Countdown UI ticks every `500 ms` only while a timer is active (and Android throttles it while locked); actual fade-out runs on the hardware audio clock (`AudioContext.currentTime`).
+### Expected Efficiency, Data & Memory Budget (`quiet-v4`)
+- **Network / disk data:** ~`12 KiB` gzipped app shell + ~`76 KiB` PNG icons once; **`0 bytes`** thereafter (offline precached).
+- **RAM (active audio loop):** Single `10.5s` stereo `24 kHz` 16-bit PCM WAV Blob = **`0.96 MB`** (old Blob URL revoked on switch/tone change; down from `~7 MB` in the Web Audio build!).
+- **CPU / battery:** **Minimal** — pure native `<audio loop>` decoding uncompressed PCM from memory with **zero `AudioContext` running**, zero dual-stream mixing, and zero per-sample JS loop while playing.
+- **Render speed (verified in Node, one-time on sound/tone change; prewarmed at startup):** `white` `125 ms`, `pink` `146 ms`, `brown` `149 ms`, `fan` `258 ms`, `ocean` `277 ms`, `rain` `326 ms` — **`0` clips, `0` NaNs** across all 6 sounds (loop seam deltas `0.0001–0.0298`).
 
 ### Verified Baseline Metrics (2026-12-28)
 - App shell size (excluding icons): **50,508 bytes (`49.3 KiB`) raw**, **`12,252 bytes (12.0 KiB)` gzipped**.

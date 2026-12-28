@@ -1,4 +1,4 @@
-const CACHE_NAME = "quiet-v3";
+const CACHE_NAME = "quiet-v4";
 const PRECACHE_URLS = [
   "./",
   "./index.html",

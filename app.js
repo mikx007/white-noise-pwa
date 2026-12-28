@@ -4,7 +4,7 @@
   const STORAGE_KEY = "wn_state_v1";
   const DEFAULT_STATE = {
     sound: "brown",
-    volume: 35,
+    volume: 100,
     tone: 45,
     customMinutes: 45,
   };

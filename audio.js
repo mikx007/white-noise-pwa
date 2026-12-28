@@ -137,7 +137,7 @@
       this.activeVoice = null;
       this.isPlaying = false;
       this.currentSound = "brown";
-      this.volume = 35;
+      this.volume = 100;
       this.tone = 45;
       this.suspendTimer = null;
       this.keepAliveAudio = null;

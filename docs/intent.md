@@ -32,8 +32,8 @@ Build a tiny, offline-first, installable Progressive Web App for playing soothin
 ### Controls & UX
 - **Single large Play / Pause button** with smooth fade-in and fade-out ramps (no clicks or pops).
 - **Sound picker** — Simple, calm grid/chips for the 6 sounds.
-- **Volume slider** — Large touch target, starts at a gentle low level.
-- **Tone / Warmth slider** — Single low-pass filter control so users can soften harsh highs or brighten masking; **default tuned warm and comfortable** (not raw harsh hiss).
+- **Tone / Warmth slider** — Primary sound-shaping control (low-pass filter) placed above Volume so users can soften harsh highs or brighten masking; **default tuned warm and comfortable** (not raw harsh hiss).
+- **Volume slider** — Secondary control below Tone, **defaults to `100%`** so device hardware volume buttons act as the main loudness control.
 - **Sleep timer:**
   - **Plays forever by default** (`Off`).
   - Simple custom timer design (e.g., quick tap chips plus an easy stepper/input for custom minutes) with a **gradual fade-out** before stopping so silence doesn't startle you awake.

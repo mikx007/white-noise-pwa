@@ -101,6 +101,14 @@ To make all 6 synthesized sounds genuinely pleasant (not harsh or robotic):
   - **Local MSE (`MediaSource`):** Single `<audio>`, infinite offline — *rejected* because MSE does not accept raw PCM WAV (needs fMP4/WebM muxing or an Opus/AAC encoder), raises CPU/battery drain, and stalls if Android Doze pauses JS chunk appends.
   - **`MediaStreamDestination` → `<audio>.srcObject`:** Infinite gapless — *rejected* because live/durationless `MediaStream` sources often fail Chrome's Android Media Session lock-screen heuristic and cost more battery.
   - **Service Worker `ReadableStream` WAV:** Pure PCM without encoders — *rejected* because Android kills SWs mid-stream in background, `<audio>` range requests complicate fake-infinite WAV headers, and unknown duration risks losing lock-screen controls.
+- [x] **Intermittent Android playback stop diagnosis (`quiet-v7`, 2026-12-28):**
+  - **Root causes found in `audio.js`:**
+    1. **Unconditional fade-out after `incoming.play()` rejection/delay:** `startLoopCrossfade()` and `crossfadeToNewSound()` started the fade `setInterval` *before* `incoming.play()` resolved and never cancelled it inside `.catch()`, so if Android blocked/stalled the secondary `<audio>` element, `fadeTimer` still faded `outgoing` to `0` and called `outgoing.pause()` → complete silence.
+    2. **Mid-fade interruption:** If `incoming` paused during the overlap, `outgoing` was still faded out and paused instead of restored.
+    3. **Stale `currentTime` ping-pong:** Async `currentTime = 0` resets could leave a newly active player appearing `>= 10.5s`, triggering rapid back-to-back handoffs.
+    4. **Premature Blob URL revocation:** Rapid sound switching could revoke an old `blob:` URL after a fixed timeout while a player still referenced it.
+  - **Fixes shipped in `quiet-v7`:** Wait for `incoming.play()` to resolve (and check `!incoming.paused`) before starting any fade; restore `outgoing` on rejection or mid-fade pause; add a `4s` handoff cooldown; track `pendingRevokes` and only revoke Blob URLs once neither player references them. Verified with 5 Node failure-mode regression tests.
+  - **Separate OS check (if stops still happen after 30–60 min locked):** Android OEM battery optimization (`Settings → Apps → Chrome → Battery → Unrestricted`).
 - [ ] **Listening test:** Fine-tune preset low-pass/high-pass cutoffs and Ocean swell depth on phone speakers, earbuds, and airplane conditions.
 
 ### Expected Efficiency, Data & Memory Budget (`quiet-v5`)

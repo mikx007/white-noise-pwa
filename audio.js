@@ -278,6 +278,8 @@
       this.sleepFadeMultiplier = 1;
       this.fadeTimer = null;
       this.monitorTimer = null;
+      this.lastHandoffAt = 0;
+      this.pendingRevokes = new Set();
       this.onExternalStateChange = null;
     }
 
@@ -327,6 +329,21 @@
       return Math.max(0, Math.min(1, volumeToGain(this.volume) * this.sleepFadeMultiplier));
     }
 
+    flushUnusedUrls() {
+      if (!this.pendingRevokes.size) return;
+      const inUse = new Set([
+        this.currentUrl,
+        this.players[0] ? this.players[0].src : null,
+        this.players[1] ? this.players[1].src : null,
+      ]);
+      for (const url of Array.from(this.pendingRevokes)) {
+        if (!inUse.has(url)) {
+          try { URL.revokeObjectURL(url); } catch (_) {}
+          this.pendingRevokes.delete(url);
+        }
+      }
+    }
+
     ensureRendered(soundId) {
       const targetSound = soundId || this.currentSound;
       this.ensurePlayers();
@@ -340,11 +357,12 @@
       if (!this.isPlaying) {
         this.players[0].src = nextUrl;
         this.players[1].src = nextUrl;
-        if (oldUrl) setTimeout(() => URL.revokeObjectURL(oldUrl), 1000);
       } else {
-        // Defer old URL revocation until after preset crossfade completes
         this.players[1 - this.activeIdx].src = nextUrl;
-        if (oldUrl) setTimeout(() => URL.revokeObjectURL(oldUrl), SWITCH_FADE_MS + 1500);
+      }
+      if (oldUrl && oldUrl !== nextUrl) {
+        this.pendingRevokes.add(oldUrl);
+        setTimeout(() => this.flushUnusedUrls(), SWITCH_FADE_MS + 1500);
       }
     }
 
@@ -376,96 +394,112 @@
       }, 150);
     }
 
-    startLoopCrossfade() {
-      if (!this.isPlaying || this.isCrossfading) return;
-      const outIdx = this.activeIdx;
-      const inIdx = 1 - outIdx;
+    runSafeCrossfade(outIdx, inIdx, durationMs, resetOutgoingSrc) {
       const outgoing = this.players[outIdx];
       const incoming = this.players[inIdx];
+      const expectedSoundUrl = this.currentUrl;
 
       this.isCrossfading = true;
-      this.activeIdx = inIdx;
-
-      if (incoming.src !== this.currentUrl) {
-        incoming.src = this.currentUrl;
+      if (incoming.src !== expectedSoundUrl) {
+        incoming.src = expectedSoundUrl;
       }
       try {
         incoming.currentTime = 0;
       } catch (_) {}
       incoming.volume = 0;
 
-      const playPromise = incoming.play();
-      if (playPromise && playPromise.catch) {
-        playPromise.catch(() => {
-          // If browser blocks secondary play, fall back to keeping outgoing active
-          this.activeIdx = outIdx;
-          this.isCrossfading = false;
-        });
-      }
+      let handoffStarted = false;
 
-      const startTime = Date.now();
-      if (this.fadeTimer !== null) clearInterval(this.fadeTimer);
-      this.fadeTimer = setInterval(() => {
-        const t = Math.min(1, (Date.now() - startTime) / CROSSFADE_MS);
-        const eff = this.getEffectiveGain();
-        const theta = t * (Math.PI / 2);
-        outgoing.volume = Math.max(0, Math.min(1, eff * Math.cos(theta)));
-        incoming.volume = Math.max(0, Math.min(1, eff * Math.sin(theta)));
-
-        if (t >= 1) {
-          clearInterval(this.fadeTimer);
-          this.fadeTimer = null;
-          outgoing.pause();
-          try {
-            outgoing.currentTime = 0;
-          } catch (_) {}
-          if (this.isPlaying) {
-            incoming.volume = eff;
-          }
-          this.isCrossfading = false;
+      const abortHandoff = () => {
+        if (handoffStarted) return;
+        // Never silence or pause outgoing if incoming failed to start
+        this.activeIdx = outIdx;
+        this.isCrossfading = false;
+        this.lastHandoffAt = Date.now();
+        if (this.isPlaying) {
+          outgoing.volume = this.getEffectiveGain();
         }
-      }, 25);
+      };
+
+      const beginFade = () => {
+        if (handoffStarted) return;
+        if (!this.isPlaying || !this.isCrossfading || incoming.paused) {
+          abortHandoff();
+          return;
+        }
+        handoffStarted = true;
+        this.activeIdx = inIdx;
+        this.lastHandoffAt = Date.now();
+
+        const startTime = Date.now();
+        if (this.fadeTimer !== null) clearInterval(this.fadeTimer);
+        this.fadeTimer = setInterval(() => {
+          if (!this.isPlaying) {
+            clearInterval(this.fadeTimer);
+            this.fadeTimer = null;
+            this.isCrossfading = false;
+            return;
+          }
+          // If incoming gets interrupted/paused mid-fade, keep outgoing audible instead of stopping
+          if (incoming.paused) {
+            clearInterval(this.fadeTimer);
+            this.fadeTimer = null;
+            this.activeIdx = outIdx;
+            outgoing.volume = this.getEffectiveGain();
+            this.isCrossfading = false;
+            return;
+          }
+
+          const t = Math.min(1, (Date.now() - startTime) / durationMs);
+          const eff = this.getEffectiveGain();
+          const theta = t * (Math.PI / 2);
+          outgoing.volume = Math.max(0, Math.min(1, eff * Math.cos(theta)));
+          incoming.volume = Math.max(0, Math.min(1, eff * Math.sin(theta)));
+
+          if (t >= 1) {
+            clearInterval(this.fadeTimer);
+            this.fadeTimer = null;
+            outgoing.pause();
+            if (resetOutgoingSrc) {
+              outgoing.src = this.currentUrl;
+            }
+            try {
+              outgoing.currentTime = 0;
+            } catch (_) {}
+            if (this.isPlaying) {
+              incoming.volume = eff;
+            }
+            this.isCrossfading = false;
+            this.flushUnusedUrls();
+          }
+        }, 25);
+      };
+
+      let playPromise;
+      try {
+        playPromise = incoming.play();
+      } catch (_) {
+        abortHandoff();
+        return;
+      }
+      if (playPromise && typeof playPromise.then === "function") {
+        playPromise.then(beginFade, abortHandoff);
+      } else {
+        beginFade();
+      }
+    }
+
+    startLoopCrossfade() {
+      if (!this.isPlaying || this.isCrossfading) return;
+      // Cooldown prevents stale async currentTime=0 from ping-ponging A <-> B
+      if (Date.now() - this.lastHandoffAt < 4000) return;
+      const outIdx = this.activeIdx;
+      this.runSafeCrossfade(outIdx, 1 - outIdx, CROSSFADE_MS, false);
     }
 
     crossfadeToNewSound() {
       const outIdx = this.activeIdx;
-      const inIdx = 1 - outIdx;
-      const outgoing = this.players[outIdx];
-      const incoming = this.players[inIdx];
-
-      this.isCrossfading = true;
-      this.activeIdx = inIdx;
-      try {
-        incoming.currentTime = 0;
-      } catch (_) {}
-      incoming.volume = 0;
-      incoming.play().catch(() => {
-        this.isCrossfading = false;
-      });
-
-      const startTime = Date.now();
-      if (this.fadeTimer !== null) clearInterval(this.fadeTimer);
-      this.fadeTimer = setInterval(() => {
-        const t = Math.min(1, (Date.now() - startTime) / SWITCH_FADE_MS);
-        const eff = this.getEffectiveGain();
-        const theta = t * (Math.PI / 2);
-        outgoing.volume = Math.max(0, Math.min(1, eff * Math.cos(theta)));
-        incoming.volume = Math.max(0, Math.min(1, eff * Math.sin(theta)));
-
-        if (t >= 1) {
-          clearInterval(this.fadeTimer);
-          this.fadeTimer = null;
-          outgoing.pause();
-          outgoing.src = this.currentUrl;
-          try {
-            outgoing.currentTime = 0;
-          } catch (_) {}
-          if (this.isPlaying) {
-            incoming.volume = eff;
-          }
-          this.isCrossfading = false;
-        }
-      }, 25);
+      this.runSafeCrossfade(outIdx, 1 - outIdx, SWITCH_FADE_MS, true);
     }
 
     async play(soundId) {
